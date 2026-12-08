@@ -1194,16 +1194,10 @@ footer p{max-width:84ch;font-size:.76rem;line-height:1.65}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-/* ===== Aurora: frontend conectado a Supabase Auth =====
-   ACCESO DE DEMOSTRACIÓN: PIN de usuario y credenciales administrativas fijas en este HTML.
-   No constituyen autenticación segura: cualquier persona puede inspeccionar el código.
-   BACKEND PENDIENTE:
-   - usuarios: verificación segura de PIN en servidor, hash, limitación de intentos y recuperación
-   - administración: autenticación privilegiada, segundo factor y autorización en servidor
-   - fichas, proyectos, reportes, emergencias y suspensiones: base de datos compartida con RLS
-   - límites (25 comunidades / 100 usuarios): se validan en el servidor
-   - contactos: devolverlos solo a usuarios autenticados */
-const ADMIN='admin@aurora.test'; // Propietario de datos de demostración antiguos; no concede privilegios.
+/* ===== Aurora: autenticación y directorio =====
+   La autenticación y los permisos administrativos se validan en Supabase.
+   Los registros ficticios de demostración ya no se incluyen en el HTML.
+   Al iniciar, se eliminan del almacenamiento local los registros de prueba heredados. */
 const SUPABASE_URL='https://tkpwnhhbkyzzfjrayeyc.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY='sb_publishable_lVWTRkS6Ka1dqeC27nOK9w_vk0bz0Ol';
 const SITE_URL='https://aurora-aall.github.io/aurora/';
@@ -1213,76 +1207,13 @@ const LIM={groups:25,users:100};
 const POLICY_VERSION='2026-12';
 const ROMANCE_GENRES=['Romance hetero','Romance gay/BL','Romance lésbico/GL'];
 const GEN=['Acción','Anime y manga','Aventura','Battle','Ciencia ficción','Drama','Escolar','Fantasía','Gore','Histórico','Lemon','Misterio',...ROMANCE_GENRES,'Slice of life','Terror'];
-const DIV=['D1','D2','D3','D4','D5','D6','D7','DE'];
 const PROJECT_CATEGORIES=['Audiovisual','Arte e ilustración','Escritura y libros','Música y audio','Videojuegos','Web y blogs','Comunidades','Otros'];
 const RHYTHMS=['Casual','Express','Lento','Pausas habituales','Prolongado','Rápido'];
 const MODALITIES=['1 a 1','Cualquier modalidad está bien','Grupo grande','Grupo pequeño'];
 const ST={approved:'publicada',pending:'en revisión',waitlist:'en lista de espera',rejected:'rechazada'};
-const SEED=[
- {id:'g1',type:'groups',status:'approved',owner:ADMIN,clicks:0,
-  name:'Academia Legacy',
-  desc:'Comunidad y foro de roleplay activo desde 2014. Aquí el rol es la excusa para hacer amistades de verdad: priorizamos la reciprocidad y el trato cercano.',
-  genres:['Fantasía','Anime y manga','Aventura','Acción'],recruit:true,
-  link:'https://TU-FORO.foroactivo.com'},
- {id:'u1',type:'users',status:'approved',owner:ADMIN,
-  alias:'Diluc',chars:'Diluc (Genshin Impact)',
-  genres:['Fantasía','Acción','Aventura','Drama','Anime y manga'],
-  seek:'Rol y amistad con gente recíproca, que quiera construir tramas en conjunto.',
-  offer:'Rol con método reacción-acción, ayuda para iniciarse con mi wiki de clases de rol y un lugar en Academia Legacy.',
-  legacy:true,div:'D1',
-  contact:{Facebook:'facebook.com/tu.perfil',Discord:'tu_usuario',Telegram:'@tu_usuario'}},
- {id:'u2',type:'users',status:'approved',owner:'demo-lunaria@aurora.invalid',sample:true,
-  alias:'Lunaria',chars:'Genshin Impact, The Legend of Zelda, fantasía épica, magia natural, criaturas del bosque',genres:['Fantasía','Aventura','Drama','Misterio'],
-  seek:'Busca tramas de fantasía con desarrollo pausado, vínculos que evolucionen y construcción de mundo compartida.',
-  offer:'Ambientaciones originales, criaturas mágicas, lore detallado y escritura descriptiva.',
-  legacy:false,div:'',rhythm:'Prolongado',modality:'1 a 1',contact:{Discord:'lunaria_ejemplo'}},
- {id:'u3',type:'users',status:'approved',owner:'demo-kaito@aurora.invalid',sample:true,
-  alias:'Kaito',chars:'Naruto, Jujutsu Kaisen, One Piece, combates narrativos, crossover, rivalidades',genres:['Anime y manga','Acción','Ciencia ficción','Aventura','Battle'],
-  seek:'Le interesan crossovers, rivalidades, misiones y combates narrativos con objetivos claros.',
-  offer:'Escenas dinámicas, personajes secundarios y disposición para adaptar universos.',
-  legacy:false,div:'',rhythm:'Rápido',modality:'Grupo pequeño',contact:{Discord:'kaito_ejemplo'}},
- {id:'u4',type:'users',status:'approved',owner:'demo-mara@aurora.invalid',sample:true,
-  alias:'Mara',chars:'Detective Conan, Bungou Stray Dogs, misterio, investigación, thriller, detectives',genres:['Misterio','Terror','Drama'],
-  seek:'Busca misterios colaborativos, investigaciones, secretos compartidos y giros argumentales consensuados.',
-  offer:'Tramas de suspenso, pistas, escenarios urbanos y personajes moralmente complejos.',
-  legacy:false,div:'',rhythm:'Pausas habituales',modality:'Grupo grande',contact:{Discord:'mara_ejemplo'}},
- {id:'u5',type:'users',status:'approved',owner:'demo-noah@aurora.invalid',sample:true,
-  alias:'Noah',chars:'Haikyuu!!, Fruits Basket, romance contemporáneo, vida cotidiana, amistad, slice of life',genres:['Slice of life','Romance','Drama'],
-  seek:'Prefiere historias cotidianas, relaciones progresivas y escenas breves que mantengan el intercambio activo.',
-  offer:'Compañía para tramas ligeras, diálogos espontáneos y personajes secundarios para enriquecer escenas.',
-  legacy:false,div:'',rhythm:'Express',modality:'1 a 1',contact:{Discord:'noah_ejemplo'}},
- {id:'u6',type:'users',status:'approved',owner:'demo-ariadna@aurora.invalid',sample:true,
-  alias:'Ariadna',chars:'The Apothecary Diaries, Violet Evergarden, drama histórico, época, corte, correspondencia',genres:['Histórico','Drama','Romance','Misterio'],
-  seek:'Busca rol de época con atención al contexto, etiqueta, vestuario y relaciones sociales.',
-  offer:'Investigación histórica básica, diarios de personaje, correspondencia y tramas cortesanas.',
-  legacy:false,div:'',rhythm:'Lento',modality:'Grupo pequeño',contact:{Discord:'ariadna_ejemplo'}},
- {id:'u7',type:'users',status:'approved',owner:'demo-riven@aurora.invalid',sample:true,
-  alias:'Riven',chars:'NieR: Automata, Cyberpunk: Edgerunners, androides, tecnología, ciencia ficción, dilemas éticos',genres:['Ciencia ficción','Acción','Misterio','Battle'],
-  seek:'Le interesan mundos futuristas, dilemas tecnológicos, conspiraciones y reglas compartidas.',
-  offer:'Construcción de mundos de ciencia ficción, tecnología ficticia, facciones y tramas de exploración.',
-  legacy:false,div:'',rhythm:'Casual',modality:'Grupo grande',contact:{Discord:'riven_ejemplo'}},
- {id:'u8',type:'users',status:'approved',owner:'demo-sol@aurora.invalid',sample:true,
-  alias:'Sol',chars:'Spy x Family, Genshin Impact, amistad, vida cotidiana, vínculos, aventuras ligeras',genres:['Slice of life','Drama','Aventura','Fantasía'],
-  seek:'Busca espacios amables, comunicación clara antes de escenas intensas y libertad para proponer ideas.',
-  offer:'Tramas centradas en personajes, amistades, vida cotidiana y fantasía.',
-  legacy:false,div:'',rhythm:'Rápido',modality:'1 a 1',contact:{Discord:'sol_ejemplo'}},
- {id:'u9',type:'users',status:'approved',owner:'demo-elian@aurora.invalid',sample:true,
-  alias:'Elián',chars:'The Legend of Zelda, Frieren, exploración, expediciones, aventuras, fantasía',genres:['Aventura','Fantasía','Acción','Histórico','Battle'],
-  seek:'Busca campañas con objetivos, mapas, exploración, decisiones que tengan consecuencias y trabajo en equipo.',
-  offer:'Escenas de expedición, estrategia y desafíos narrativos.',
-  legacy:false,div:'',rhythm:'Prolongado',modality:'Grupo pequeño',contact:{Discord:'elian_ejemplo'}},
- {id:'u10',type:'users',status:'approved',owner:'demo-vera@aurora.invalid',sample:true,
-  alias:'Vera',chars:'Castlevania, Black Butler, gótico, sobrenatural, misterio, drama oscuro',genres:['Drama','Romance','Terror','Misterio'],
-  seek:'Busca prosa atmosférica, tensión emocional, simbolismo y tramas de tono melancólico.',
-  offer:'Descripciones detalladas, diarios, cartas y escenas de misterio sobrenatural.',
-  legacy:false,div:'',rhythm:'Lento',modality:'Grupo grande',contact:{Discord:'vera_ejemplo'}},
- {id:'u11',type:'users',status:'approved',owner:'demo-milo@aurora.invalid',sample:true,
-  alias:'Milo',chars:'Final Fantasy XIV, My Hero Academia, multifandom, improvisación, aventuras, personajes originales',genres:['Aventura','Romance','Ciencia ficción','Anime y manga'],
-  seek:'Busca compañeros flexibles para rol casual, tramas improvisadas o proyectos de larga duración.',
-  offer:'Personajes adaptables, ideas para iniciar escenas y disposición para probar géneros nuevos.',
-  legacy:false,div:'',rhythm:'Casual',modality:'1 a 1',contact:{Discord:'milo_ejemplo'}}
-];
-let db,ses=null,tab='users',adminSection='dashboard',q='',sortBy='date',sortDirection='desc',favoritesOnly=false,after=null;
+const LEGACY_DEMO_IDS=new Set(['g1','u1','u2','u3','u4','u5','u6','u7','u8','u9','u10','u11']);
+const LEGACY_TEST_OWNERS=new Set(['admin@aurora.test','eissburns766@gmail.com']);
+let db=[],ses=null,tab='users',adminSection='dashboard',q='',sortBy='date',sortDirection='desc',favoritesOnly=false,after=null;
 let favorites=new Set();
 let announcements=[];
 let reports=[];
@@ -1324,7 +1255,6 @@ function migrateUserCodes(){
   });
   saveIssuedUserCodes();
 }
-function divisionClass(value){const key=String(value||'').toUpperCase();return ['D1','D2','D3','D4','D5','D6','D7','DE'].includes(key)?`division-${key.toLowerCase()}`:'division-de'}
 const n=(t,s='approved')=>db.filter(i=>i.type===t&&i.status===s).length;
 function genreRank(value){
   if(value==='Romance')return GEN.indexOf(ROMANCE_GENRES[0])-0.5; // etiqueta genérica conservada en fichas antiguas
@@ -1427,26 +1357,20 @@ function styleModal(){
 function load(){
   try{const storedCodes=JSON.parse(localStorage.getItem('dr_user_codes')||'[]');issuedUserCodes=new Set(Array.isArray(storedCodes)?storedCodes.map(x=>String(x).toUpperCase()).filter(x=>USER_CODE_PATTERN.test(x)):[])}catch(e){issuedUserCodes=new Set()}
   try{db=JSON.parse(localStorage.getItem('dr_db'))}catch(e){}
-  if(!Array.isArray(db))db=JSON.parse(JSON.stringify(SEED));
-  else{
-    const sampleSeeds=SEED.filter(i=>i.type==='users'&&i.sample);
-    sampleSeeds.forEach(seed=>{
-      const existing=db.find(i=>i.id===seed.id);
-      if(existing){
-        const preservedDate=existing.createdAt;
-        const preservedHearts=Number(existing.hearts)||0;
-        const preservedHeartVoters=Array.isArray(existing.heartVoters)?existing.heartVoters.slice():[];
-        Object.assign(existing,JSON.parse(JSON.stringify(seed)));
-        existing.charTags=extractCharacterTags(seed.chars);
-        existing.hearts=preservedHearts;
-        existing.heartVoters=preservedHeartVoters;
-        delete existing.criteria;
-        if(preservedDate)existing.createdAt=preservedDate;
-      }else db.push(JSON.parse(JSON.stringify(seed)));
-    });
-  }
+  if(!Array.isArray(db))db=[];
+  const beforeCleanup=db.length;
+  db=db.filter(item=>{
+    if(!item||typeof item!=='object')return false;
+    const id=String(item.id||'');
+    const owner=String(item.owner||'').trim().toLowerCase();
+    const legacyDemoOwner=LEGACY_TEST_OWNERS.has(owner)||owner.endsWith('@aurora.invalid')||owner.endsWith('@aurora.test');
+    return !LEGACY_DEMO_IDS.has(id)&&!item.sample&&!legacyDemoOwner;
+  });
+  if(db.length!==beforeCleanup)save();
   db.forEach(item=>{
     if(item.type==='users'){
+      item.legacy=false;
+      delete item.div;
       const recoveredTags=characterTags(item);
       if(recoveredTags.length)item.charTags=recoveredTags;
       if(!item.chars&&recoveredTags.length)item.chars=recoveredTags.join(', ');
@@ -1895,12 +1819,10 @@ function card(i){
   const registered=registrationLabel(i);
   const photo=safeImage(i.image);
   const photoMarkup=photo?`<img class="profile-image" src="${esc(photo)}" alt="Imagen de ${esc(i.alias)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">`:'';
-  const division=i.legacy?`<span class="tag division-tag ${divisionClass(i.div)}">Academia Legacy ${esc(i.div)}</span>`:'';
-  const profileBadges=(i.sample||i.legacy)?`<div class="profile-badges">${i.sample?'<span class="tag sample">Perfil de ejemplo</span>':''}${division}</div>`:'';
   const characterDisplay=characterTagMarkup(i);
   const favorite=isFavorite(i.id);
   const favoriteButton=`<button type="button" class="favorite-btn${favorite?' is-favorite':''}" data-a="favorite" data-id="${esc(i.id)}" aria-label="${favorite?'Quitar':'Añadir'} ${esc(i.alias)} ${favorite?'de':'a'} favoritos" aria-pressed="${favorite}" title="${favorite?'Quitar de favoritos':'Añadir a favoritos'}">${heartIcon(favorite)}</button>`;
-  return `<article class="card user-card" data-profile-id="${esc(i.id)}"><div class="profile-top">${photoMarkup}<div class="profile-top-copy"><div class="profile-name-line"><h3>${esc(i.alias)}</h3><span class="user-code" title="Identificador único de Aurora">#${esc(i.userCode||'')}</span>${favoriteButton}</div>${profileBadges}</div></div>${characterDisplay}<div class="chips">${chips(i.genres)}</div>${criteria}${registered}<dl><dt>Busca</dt><dd>${esc(i.seek)}</dd><dt>Ofrece</dt><dd>${esc(i.offer)}</dd>${i.reject?`<dt>Rechaza</dt><dd>${esc(i.reject)}</dd>`:''}</dl>${ct}<div class="card-report-row">${reportButton(i)}</div></article>`;
+  return `<article class="card user-card" data-profile-id="${esc(i.id)}"><div class="profile-top">${photoMarkup}<div class="profile-top-copy"><div class="profile-name-line"><h3>${esc(i.alias)}</h3><span class="user-code" title="Identificador único de Aurora">#${esc(i.userCode||'')}</span>${favoriteButton}</div></div></div>${characterDisplay}<div class="chips">${chips(i.genres)}</div>${criteria}${registered}<dl><dt>Busca</dt><dd>${esc(i.seek)}</dd><dt>Ofrece</dt><dd>${esc(i.offer)}</dd>${i.reject?`<dt>Rechaza</dt><dd>${esc(i.reject)}</dd>`:''}</dl>${ct}<div class="card-report-row">${reportButton(i)}</div></article>`;
 }
 
 function projectLinksMarkup(project){
@@ -2031,15 +1953,13 @@ function formModal(type,item){
   <form id="ff" data-type="${type}" data-id="${item?item.id:''}">
   ${g?`<label>Nombre de la comunidad<input name="name" required value="${esc(v.name)}"></label><label>Descripción<textarea name="desc" required rows="3">${esc(v.desc)}</textarea></label>`
   :`<label>Apodo o alias<input name="alias" required value="${esc(v.alias)}"></label>
-  <label>Nombre de tu personaje o fandom<input name="chars" value="${esc(v.chars)}" placeholder="Diluc (Genshin Impact), Jellal, Shikamaru"></label>
+  <label>Nombre de tu personaje o fandom<input name="chars" value="${esc(v.chars)}" placeholder="Ej.: personaje, serie, universo o fandom"></label>
   <p class="hint">Pon el nombre de tu personaje o fandom. Usa comas para separar palabras clave si agregas más de uno. Cada término aparecerá como una etiqueta seleccionable en tu ficha.</p>
   <label>Imagen de perfil (enlace)<input type="url" name="image" value="${esc(v.image)}" placeholder="https://…"></label>
   <p class="hint">Pega el enlace directo de una imagen. Se mostrará en tu ficha pública junto a tu información.</p>`}
   <fieldset><legend>${g?'Especialidad de géneros de rol':'Géneros de rol'}</legend>${GEN.map(x=>`<label class="ck"><input type="checkbox" name="g" value="${x}" ${sel.includes(x)?'checked':''}>${x}${['Lemon','Gore'].includes(x)?'<small class="adult-mark" aria-label="Mayores de 18 años">+18</small>':''}</label>`).join('')}${sel.filter(x=>!GEN.includes(x)).map(x=>`<input type="hidden" name="g" value="${esc(x)}">`).join('')}</fieldset>
   ${g?`<label>¿Buscan mods y admins?<select name="recruit"><option value="0">No</option><option value="1" ${v.recruit?'selected':''}>Sí</option></select></label><label>Enlace de la comunidad (público)<input type="url" name="link" required value="${esc(v.link)}" placeholder="https://"></label>`
   :`<label>Qué busco<textarea name="seek" rows="2">${esc(v.seek)}</textarea></label><label>Qué ofrezco<textarea name="offer" rows="2">${esc(v.offer)}</textarea></label><label>Qué rechazo <span class="hint">(opcional)</span><textarea name="reject" rows="2">${esc(v.reject)}</textarea></label>
-  <label>¿Eres miembro de Academia Legacy?<select name="legacy" id="sl"><option value="0" ${v.legacy?'':'selected'}>No</option><option value="1" ${v.legacy?'selected':''}>Sí</option></select></label>
-  <div id="divisionWrap" ${v.legacy?'':'hidden'}><label>División<select name="div" id="divisionSelect" ${v.legacy?'required':''}><option value="">Selecciona una división</option>${DIV.map(x=>`<option value="${x}" ${v.div===x?'selected':''}>${x}</option>`).join('')}</select></label></div>
   <label>Ritmo de roleplay <span class="hint">(opcional)</span><select name="rhythm"><option value="">Sin especificar</option>${RHYTHMS.map(x=>`<option value="${x}" ${v.rhythm===x?'selected':''}>${x}</option>`).join('')}</select></label>
   <label>Modalidad <span class="hint">(opcional)</span><select name="modality"><option value="">Sin especificar</option>${MODALITIES.map(x=>`<option value="${x}" ${v.modality===x?'selected':''}>${x}</option>`).join('')}</select></label>
   <fieldset><legend>Datos de contacto (solo los ven personas registradas)</legend>${['Facebook','Discord','WhatsApp','Telegram'].map(k=>`<label>${k}<input name="c_${k}" value="${esc((v.contact||{})[k])}" placeholder="${k==='WhatsApp'?'Teléfono con código de país':k==='Discord'?'Usuario o enlace de perfil':'Usuario o enlace'}"></label>`).join('')}</fieldset>
@@ -2054,7 +1974,7 @@ function saveForm(f,d){
   const chosenGenres=d.getAll('g');
   const o={genres:chosenGenres.includes('Romance')&&chosenGenres.some(x=>ROMANCE_GENRES.includes(x))?chosenGenres.filter(x=>x!=='Romance'):chosenGenres};
   if(g)Object.assign(o,{name:s('name'),desc:s('desc'),recruit:s('recruit')==='1',link:s('link')});
-  else{const tags=extractCharacterTags(s('chars'));Object.assign(o,{alias:s('alias'),chars:tags.join(', '),charTags:tags,image:s('image'),seek:s('seek'),reject:s('reject'),offer:s('offer'),legacy:s('legacy')==='1',div:s('legacy')==='1'?s('div'):'',rhythm:s('rhythm'),modality:s('modality'),contact:Object.fromEntries(['Facebook','Discord','WhatsApp','Telegram'].map(k=>[k,s('c_'+k)])),otherLinks:parseOtherLinks(s('otherLinks'))});}
+  else{const tags=extractCharacterTags(s('chars'));Object.assign(o,{alias:s('alias'),chars:tags.join(', '),charTags:tags,image:s('image'),seek:s('seek'),reject:s('reject'),offer:s('offer'),rhythm:s('rhythm'),modality:s('modality'),contact:Object.fromEntries(['Facebook','Discord','WhatsApp','Telegram'].map(k=>[k,s('c_'+k)])),otherLinks:parseOtherLinks(s('otherLinks'))});}
   o.consentAt=new Date().toISOString();o.consentVersion=POLICY_VERSION;
   let m;
   if(id){const cur=db.find(i=>i.id===id);Object.assign(cur,o);if(cur.status==='rejected'){cur.status='pending';cur.rejectReason='';m='Ficha reenviada a revisión.'}else m='Cambios guardados.'}
@@ -2149,8 +2069,8 @@ async function persistOwnAuroraData(force=false){
       id:ses.id,user_code:String(profile.userCode||'').toUpperCase(),alias:String(profile.alias||'').slice(0,60),
       characters_text:String(profile.chars||'').slice(0,1200),genres:Array.isArray(profile.genres)?profile.genres:[],
       seek:String(profile.seek||'').slice(0,1600),offer:String(profile.offer||'').slice(0,1600),
-      reject:String(profile.reject||'').slice(0,1200),legacy_member:Boolean(profile.legacy),
-      division:profile.legacy&&profile.div?profile.div:null,rhythm:profile.rhythm||null,
+      reject:String(profile.reject||'').slice(0,1200),legacy_member:false,
+      division:null,rhythm:profile.rhythm||null,
       modality:profile.modality||null,image_url:profile.image||null,status:'pending'
     };
     const {data:existing,error:readError}=await supabaseClient.from('profiles').select('id').eq('id',ses.id).maybeSingle();
