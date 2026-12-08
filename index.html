@@ -1867,7 +1867,7 @@ function projectModal(project=null){
   </form></div>`);
   $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label',project?'Editar proyecto':'Inscribir proyecto');
 }
-function saveProjectForm(form,data){
+async function saveProjectForm(form,data){
   if(!ses){toast('Inicia sesión para publicar un proyecto.');return;}
   const owner=approvedUserProfile(ses.email);
   if(!owner){toast('Necesitas una ficha de usuario aprobada para publicar proyectos.');return;}
@@ -1890,8 +1890,13 @@ function saveProjectForm(form,data){
   else{
     db.push({id:`project-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString(),...values});
   }
-  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');
-  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
+  try{
+    await persistOwnAuroraData(true);
+    save();close();tab='settings';render();toast((project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.')+' Guardado en Supabase.');
+  }catch(error){
+    console.error('No se pudo guardar el proyecto en Supabase:',error);
+    save();close();tab='settings';render();toast('No se pudo guardar el proyecto en Supabase: '+(error.message||'Error desconocido'));
+  }
 }
 
 function authModal(next,mode='signin'){
@@ -1966,7 +1971,7 @@ function formModal(type,item){
   <label class="ck"><input type="checkbox" name="ok" required ${item?'checked':''}>Acepto que estos datos se muestren en Aurora. Puedo editarlos o borrarlos cuando quiera.</label><br>
   <button class="btn dark">${item?'Guardar cambios':'Enviar solicitud'}</button></form>`);
 }
-function saveForm(f,d){
+async function saveForm(f,d){
   const type=f.dataset.type,id=f.dataset.id,g=type==='groups',s=k=>String(d.get(k)||'').trim();
   if(!id&&db.some(i=>i.owner===ses.email&&i.type===type)){toast('Cada cuenta puede tener una sola ficha de este tipo. Usa «Modificar ficha».');return;}
   const chosenGenres=d.getAll('g');
@@ -1983,8 +1988,14 @@ function saveForm(f,d){
     db.push(Object.assign(record,o));
     m=full?'Los cupos están llenos: quedaste en la lista de espera.':'Solicitud enviada. Se revisa a mano antes de publicarse.'
   }
-  save();close();render();toast(m);
-  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('La ficha quedó guardada localmente, pero no se pudo sincronizar con Supabase.');});
+  try{
+    await persistOwnAuroraData(true);
+    save();close();render();toast(m+' Guardada en Supabase.');
+  }catch(error){
+    console.error('No se pudo guardar la ficha en Supabase:',error);
+    save();close();render();
+    toast('No se pudo guardar en Supabase: '+(error.message||'Error desconocido'));
+  }
 }
 function mine(){
   const my=db.filter(i=>i.owner===ses.email);
