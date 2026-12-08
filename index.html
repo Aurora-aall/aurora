@@ -1970,7 +1970,7 @@ function saveProjectForm(form,data){
   else{
     db.push({id:`project-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString(),...values});
   }
-  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');
+  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');\n  persistOwnAuroraData().catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
 }
 
 function authModal(next,mode='signin'){
@@ -2131,7 +2131,7 @@ function reviewReports(){
   modal(`<h2>Revisar reportes <span class="report-count-heading">${pending.length}</span></h2><p class="hint">Denuncias enviadas por usuarios sobre fichas, comunidades y proyectos.</p>${pending.slice().sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)).map(report=>`<div class="report-admin-row"><div><strong>${report.urgent?'⚠ URGENTE · ':''}${esc(report.targetName)}</strong><small>${labels[report.targetType]||'Publicación'} · ${esc(report.reason)} · ${formatPostDate(report.createdAt)}</small>${report.detail?`<p>${esc(report.detail)}</p>`:''}<small>Propietario: ${esc(report.targetOwner||'No disponible')}</small></div><div><button class="btn dark sm" data-a="resolve-report" data-id="${esc(report.id)}">Marcar revisada</button></div></div>`).join('')||'<p>No hay reportes pendientes. ¡Todo tranquilo!</p>'}`);
 }
 
-async function auroraAdminCall(body){
+async async function auroraAdminCall(body){
   const {data,error}=await supabaseClient.functions.invoke('aurora-admin',{body});
   if(error)throw error;
   if(data?.error)throw new Error(data.error);
