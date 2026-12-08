@@ -2150,7 +2150,7 @@ async function persistOwnAuroraData(force=false){
       seek:String(profile.seek||'').slice(0,1600),offer:String(profile.offer||'').slice(0,1600),
       reject:String(profile.reject||'').slice(0,1200),legacy_member:Boolean(profile.legacy),
       division:profile.legacy&&profile.div?profile.div:null,rhythm:profile.rhythm||null,
-      modality:profile.modality||null,image_url:profile.image||null,status:profile.status||'pending'
+      modality:profile.modality||null,image_url:profile.image||null,status:'pending'
     };
     const {data:existing,error:readError}=await supabaseClient.from('profiles').select('id').eq('id',ses.id).maybeSingle();
     if(readError)throw readError;
@@ -2244,9 +2244,7 @@ function admin(){
   const pendingReports=reports.filter(report=>report.status==='pending');
   const pendingEmergencies=emergencies.filter(message=>message.status==='pending');
   modal(`<div class="admin-console"><p class="panel-kicker">Aurora · Administración</p><h2>Panel de administración</h2><div class="admin-console-actions"><button class="btn dark sm" data-a="admin">Solicitudes (${p.length})</button><button class="btn ghost sm" data-a="review-reports">Reportes (${pendingReports.length})</button><button class="btn ghost sm" data-a="review-emergencies">Mensajes <span class="report-count">${pendingEmergencies.length}</span></button></div><h3>Solicitudes pendientes</h3>${p.map(i=>`<div class="row"><div><b>${esc(i.name||i.alias||i.title)}</b><br><small>${labels[i.type]||'Ficha'}. Estado: ${ST[i.status]||'en revisión'}. Correo: ${esc(i.owner)}</small></div><div><button class="btn dark sm" data-a="ok" data-id="${esc(i.id)}">Aprobar</button> <button class="btn ghost sm" data-a="no" data-id="${esc(i.id)}">Rechazar</button></div></div>`).join('')||'<p>No hay solicitudes pendientes.</p>'}
-  <h3>Gestión de cuentas</h3><p class="hint">Administra cuentas registradas, edita perfiles y aplica suspensiones o bloqueos reales.</p><button class="btn dark sm" data-a="aurora-admin-users">Abrir gestión de usuarios</button><h3>Suspender usuarios, comunidades y proyectos</h3><p class="hint">Una suspensión oculta el contenido público. Suspender un usuario también suspende sus fichas y proyectos.</p>${db.filter(i=>i.status==='approved').map(i=>`<div class="row"><div><b>${esc(i.alias||i.name||i.title)}</b><br><small>${labels[i.type]} · ${esc(i.owner||'')}</small></div><button class="btn ghost sm" data-a="ban" data-id="${esc(i.id)}">Suspender</button></div>`).join('')||'<p>No hay publicaciones activas.</p>'}
-  <h3>Suspensiones activas (${banned.length})</h3>${banned.map(i=>`<div class="row"><div><b>${esc(i.alias||i.name||i.title)}</b><br><small>${labels[i.type]} · ${esc(i.owner||'')}</small></div><button class="btn dark sm" data-a="unban" data-id="${esc(i.id)}">Reactivar</button></div>`).join('')||'<p>No hay suspensiones activas.</p>'}
-  <h3>Visitas enviadas a cada comunidad</h3>${db.filter(i=>i.type==='groups'&&i.status==='approved').map(i=>`<p>${esc(i.name)}: ${i.clicks||0}</p>`).join('')}</div>`);
+  <h3>Gestión de cuentas</h3><p class="hint">Administra cuentas registradas, edita perfiles y aplica suspensiones o bloqueos reales.</p><button class="btn dark sm" data-a="aurora-admin-users">Abrir gestión de usuarios</button><h3>Moderación centralizada</h3><p class="hint">Las suspensiones y bloqueos reales se gestionan desde «Gestión de cuentas», conectada a Supabase. No uses los antiguos controles locales para sancionar usuarios.</p><h3>Visitas enviadas a cada comunidad</h3>${db.filter(i=>i.type==='groups'&&i.status==='approved').map(i=>`<p>${esc(i.name)}: ${i.clicks||0}</p>`).join('')}</div>`);
 }
 
 document.addEventListener('click',e=>{
