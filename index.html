@@ -2006,16 +2006,18 @@ async function persistFichaRecord(item){
  throw new Error('Tipo de ficha no reconocido.');
 }
 async function syncFichasFromSupabase(user){
- const results=await Promise.all([supabaseClient.from('profiles').select('*'),supabaseClient.from('communities').select('*'),supabaseClient.from('projects').select('*'),supabaseClient.from('profile_contacts').select('*')]);
- const labels=['perfiles','comunidades','proyectos','contactos'];results.forEach((r,i)=>{if(r.error)throw new Error('No se pudieron cargar '+labels[i]+': '+r.error.message);});
- const [pr,cr,jr,tr]=results,email=user?.email||'',profiles=pr.data||[],communities=cr.data||[],projects=jr.data||[];
- const contacts=new Map((tr.data||[]).map(x=>[x.profile_id,x]));
- const owners=new Set([...profiles.map(x=>x.id),...communities.map(x=>x.owner_id),...projects.map(x=>x.owner_id)]);
+ const requests=[supabaseClient.from('profiles').select('*'),supabaseClient.from('communities').select('*'),supabaseClient.from('projects').select('*')];
+ if(user)requests.push(supabaseClient.from('profile_contacts').select('*'));
+ const results=await Promise.all(requests),labels=['perfiles','comunidades','proyectos','contactos'];
+ results.forEach((r,i)=>{if(r.error&&i<3)throw new Error('No se pudieron cargar '+labels[i]+': '+r.error.message);});
+ const [pr,cr,jr]=results,email=user?.email||'',profiles=pr.data||[],communities=cr.data||[],projects=jr.data||[],contactRows=results[3]?.data||[];
+ const contacts=new Map(contactRows.map(x=>[x.profile_id,x]));
  const localMine=email?db.filter(x=>x.owner===email&&!x.sample&&['users','groups','projects'].includes(x.type)):[];
- for(const item of localMine){if(owners.has(user.id))continue;try{await persistFichaRecord(item);owners.add(user.id);}catch(error){console.error('Migración local de ficha fallida:',error);}}
+ const remoteTypeExists={users:profiles.some(x=>x.id===user?.id),groups:communities.some(x=>x.owner_id===user?.id),projects:projects.some(x=>x.owner_id===user?.id)};
+ for(const item of localMine){if(remoteTypeExists[item.type])continue;try{await persistFichaRecord(item);remoteTypeExists[item.type]=true;}catch(error){console.error('Migración local de ficha fallida:',error);}}
  const remote=[...profiles.map(x=>toLocalProfile(x,contacts.get(x.id),x.id===user?.id?email:'')),...communities.map(x=>toLocalCommunity(x,x.owner_id===user?.id?email:'')),...projects.map(x=>toLocalProject(x,x.owner_id===user?.id?email:''))];
- const samples=SEED.filter(x=>x.sample),failed=localMine.filter(x=>!owners.has(user.id));
- db=[...samples,...remote.filter(x=>x.status==='approved'||x.owner===email),...failed];save();
+ const stillLocal=localMine.filter(x=>!remoteTypeExists[x.type]);
+ db=[...SEED.filter(x=>x.sample),...remote.filter(x=>x.status==='approved'||x.owner===email),...stillLocal];save();
 }
 
 async function syncAuthSession(session,eventName='INITIAL_SESSION'){
