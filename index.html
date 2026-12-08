@@ -1914,23 +1914,35 @@ function newPasswordModal(){
   modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Seguridad</p><h2>Elige una contraseña nueva</h2><form id="updatePasswordForm"><label>Nueva contraseña<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><label>Repite la contraseña<input name="confirm" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark" type="submit">Guardar contraseña</button></form></div>`);
   $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label','Cambiar contraseña');
 }
-async function syncAuthSession(session,eventName='INITIAL_SESSION'){
-  if(!session?.user){
-    setSes(null);
-    if(typeof render==='function')render();
-    return;
+
+async function loadAuroraFichas(){
+  const [profilesResult,communitiesResult,projectsResult]=await Promise.all([
+    supabaseClient.from('profiles').select('*'),
+    supabaseClient.from('communities').select('*'),
+    supabaseClient.from('projects').select('*')
+  ]);
+  for(const [name,result] of [['perfiles',profilesResult],['comunidades',communitiesResult],['proyectos',projectsResult]]){
+    if(result.error)throw new Error('No se pudieron cargar '+name+': '+result.error.message);
   }
-  const user=session.user;
-  let role='user';
-  try{
-    const {data,error}=await supabaseClient.from('user_roles').select('role').eq('user_id',user.id);
-    if(error)throw error;
-    if((data||[]).some(row=>row.role==='admin'))role='admin';
-  }catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
+  const email=ses?.email||'',userId=ses?.id||'';
+  const remote=[
+    ...(profilesResult.data||[]).map(row=>({id:row.id,type:'users',owner:row.id===userId?email:'',status:row.status,userCode:row.user_code,alias:row.alias,chars:row.characters_text||'',charTags:extractCharacterTags(row.characters_text||''),genres:row.genres||[],seek:row.seek||'',offer:row.offer||'',reject:row.reject||'',legacy:!!row.legacy_member,div:row.division||'',rhythm:row.rhythm||'',modality:row.modality||'',image:row.image_url||'',hearts:Number(row.favorites_count)||0,rejectReason:row.reject_reason||'',createdAt:row.created_at,updatedAt:row.updated_at})),
+    ...(communitiesResult.data||[]).map(row=>({id:row.id,type:'groups',owner:row.owner_id===userId?email:'',status:row.status,name:row.name,desc:row.description||'',genres:row.genres||[],recruit:!!row.recruiting,link:row.website_url||'',rejectReason:row.reject_reason||'',clicks:Number(row.clicks)||0,createdAt:row.created_at,updatedAt:row.updated_at})),
+    ...(projectsResult.data||[]).map(row=>({id:row.id,type:'projects',owner:row.owner_id===userId?email:'',status:row.status,title:row.title,category:row.category,description:row.description,image:row.image_url||'',links:row.links||[],keywords:row.keywords||[],rejectReason:row.reject_reason||'',createdAt:row.created_at,updatedAt:row.updated_at}))
+  ];
+  db=[...db.filter(item=>!['users','groups','projects'].includes(item.type)),...remote];
+  save();
+}
+
+async function syncAuthSession(session,eventName='INITIAL_SESSION'){
+  if(!session?.user){setSes(null);try{await loadAuroraFichas();}catch(error){console.error('No se pudieron cargar las fichas públicas:',error);}if(typeof render==='function')render();return;}
+  const user=session.user;let role='user';
+  try{const {data,error}=await supabaseClient.from('user_roles').select('role').eq('user_id',user.id);if(error)throw error;if((data||[]).some(row=>row.role==='admin'))role='admin';}
+  catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
   setSes({id:user.id,email:user.email||'',role});
   try{await persistOwnAuroraData();}catch(error){console.error('No se pudo sincronizar la ficha local con Supabase:',error);}
-  if(typeof render==='function')render();
-  if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
+  try{await loadAuroraFichas();}catch(error){console.error('No se pudieron cargar las fichas desde Supabase:',error);toast('No se pudieron cargar las fichas: '+(error.message||'Error desconocido'));}
+  if(typeof render==='function')render();if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
 }
 function renderAdminDashboard(){
   const pending=db.filter(item=>item.status!=='approved'&&item.status!=='banned').length;
