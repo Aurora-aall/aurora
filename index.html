@@ -1192,8 +1192,9 @@ footer p{max-width:84ch;font-size:.76rem;line-height:1.65}
 <div id="modal" class="modal" hidden><div class="sheet" id="sheet"></div></div>
 <div id="toast" hidden></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-/* ===== Aurora: prototipo de frontend =====
+/* ===== Aurora: frontend conectado a Supabase Auth =====
    ACCESO DE DEMOSTRACIÓN: PIN de usuario y credenciales administrativas fijas en este HTML.
    No constituyen autenticación segura: cualquier persona puede inspeccionar el código.
    BACKEND PENDIENTE:
@@ -1202,11 +1203,12 @@ footer p{max-width:84ch;font-size:.76rem;line-height:1.65}
    - fichas, proyectos, reportes, emergencias y suspensiones: base de datos compartida con RLS
    - límites (25 comunidades / 100 usuarios): se validan en el servidor
    - contactos: devolverlos solo a usuarios autenticados */
-const ADMIN='admin@aurora.test';
-const ADMIN_PASSWORD='AuroraAdmin!2026_Test';
-const ADMIN_TOKEN='AURORA-TEST-9F3A7C21-B8D4E650-2A1C9D73-F6B05E84';
-const DEMO_USER_EMAIL='usuario@aurora.test';
-const DEMO_USER_PIN='246810';
+const ADMIN='admin@aurora.test'; // Propietario de datos de demostración antiguos; no concede privilegios.
+const SUPABASE_URL='https://tkpwnhhbkyzzfjrayeyc.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY='sb_publishable_lVWTRkS6Ka1dqeC27nOK9w_vk0bz0Ol';
+const SITE_URL='https://aurora-aall.github.io/aurora/';
+const supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+let authMode='signin';
 const LIM={groups:25,users:100};
 const POLICY_VERSION='2026-12';
 const ROMANCE_GENRES=['Romance hetero','Romance gay/BL','Romance lésbico/GL'];
@@ -1453,7 +1455,7 @@ function load(){
     if(item.type==='users'&&!Array.isArray(item.heartVoters))item.heartVoters=[];
   });
   migrateUserCodes();
-  try{ses=JSON.parse(localStorage.getItem('dr_ses'));if(ses&& !((ses.email===ADMIN&&ses.role==='admin')||(ses.email===DEMO_USER_EMAIL&&ses.role==='user')))ses=null;}catch(e){ses=null}
+  ses=null; // La sesión válida siempre procede de Supabase Auth; nunca del almacenamiento local.
   try{
     const storedFavorites=JSON.parse(localStorage.getItem('dr_favorites')||'[]');
     const legacyFavoriteIds=Array.isArray(storedFavorites)?storedFavorites.map(String):[];
@@ -1480,7 +1482,7 @@ function pendingReportCount(){return reports.filter(report=>report.status==='pen
 function saveEmergencies(){try{localStorage.setItem('dr_emergencies',JSON.stringify(emergencies))}catch(e){toast('No se pudo guardar el mensaje de emergencia.')}}
 function pendingEmergencyCount(){return emergencies.filter(message=>message.status==='pending').length}
 function saveBans(){try{localStorage.setItem('dr_bans',JSON.stringify(db.filter(item=>item.status==='banned').map(item=>({id:item.id,type:item.type,owner:item.owner,name:item.alias||item.name||item.title||'Publicación'}))))}catch(e){}}
-function setSes(s){ses=s;favorites=new Set(s&&s.email?db.filter(item=>item.type==='users'&&(item.heartVoters||[]).includes(s.email)).map(item=>String(item.id)):[]);try{s?localStorage.setItem('dr_ses',JSON.stringify(s)):localStorage.removeItem('dr_ses');localStorage.setItem('dr_favorites',JSON.stringify([...favorites]))}catch(e){}}
+function setSes(s){ses=s;favorites=new Set(s&&s.email?db.filter(item=>item.type==='users'&&(item.heartVoters||[]).includes(s.email)).map(item=>String(item.id)):[]);try{localStorage.setItem('dr_favorites',JSON.stringify([...favorites]))}catch(e){}}
 function heartIcon(filled){
   return filled
     ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.7c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>'
@@ -1713,7 +1715,7 @@ function ownBlock(label,cardHtml,item,action){
   html=anchor?html.replace(anchor,()=>anchor+tag):html.replace(/(<article[^>]*>)/,(m)=>m+tag);
   return html.replace(/^(\s*<article class=")/,(m)=>m+'own-card ');
 }
-function isAdmin(){return Boolean(ses&&ses.role==='admin'&&ses.email===ADMIN)}
+function isAdmin(){return Boolean(ses&&ses.role==='admin')}
 function heartCount(item){
   if(Array.isArray(item.heartVoters))return item.heartVoters.length;
   return Math.max(0,Number(item.hearts)||0);
@@ -1971,15 +1973,37 @@ function saveProjectForm(form,data){
   save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');
 }
 
-function authModal(next){
+function authModal(next,mode='signin'){
   after=next||null;
-  modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Acceso de usuario</p><h2>Ingresar con PIN</h2><p>Tu acceso de usuario se realiza únicamente con un PIN personal. En esta demo se utiliza un PIN de prueba.</p><form id="userPinLogin"><label>PIN de acceso<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" placeholder="••••••" required></label><button class="btn dark" type="submit">Ingresar</button></form><div class="auth-demo-note"><strong>PIN de demostración:</strong> 246810<br><small>Esta clave es compartida por la cuenta ficticia de prueba. En la versión real cada persona tendrá su propio PIN.</small></div><div class="auth-switch"><button class="btn ghost sm" type="button" data-a="auth-admin-mode">Acceso de administración</button></div></div>`);
-  $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label','Acceso de usuario');
+  authMode=mode==='signup'?'signup':'signin';
+  const signup=authMode==='signup';
+  modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Cuenta personal</p><h2>${signup?'Crear cuenta':'Bienvenido a Aurora'}</h2><p>${signup?'Regístrate con tu correo y crea una contraseña. Te enviaremos un enlace para verificar tu dirección.':'Ingresa con el correo y la contraseña de tu cuenta Aurora.'}</p><form id="supabaseAuthForm" data-mode="${authMode}"><label>Correo electrónico<input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="tu@correo.com"></label><label>Contraseña<input name="password" type="password" autocomplete="${signup?'new-password':'current-password'}" minlength="8" required placeholder="Al menos 8 caracteres"></label><button class="btn dark" type="submit">${signup?'Crear cuenta':'Ingresar'}</button></form><div class="auth-switch"><button class="btn ghost sm" type="button" data-a="${signup?'auth-signin-mode':'auth-signup-mode'}">${signup?'Ya tengo cuenta':'Crear una cuenta'}</button><button class="btn ghost sm" type="button" data-a="auth-forgot">Olvidé mi contraseña</button></div><p class="auth-demo-note">La verificación del correo y la contraseña se gestionan mediante Supabase. Nunca compartas tu contraseña con otras personas.</p></div>`);
+  $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label',signup?'Crear cuenta':'Ingresar a Aurora');
 }
-function adminAuthModal(){
-  after=null;
-  modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Acceso restringido</p><h2>Administración</h2><p>Este acceso está separado del ingreso de usuarios. Introduce las tres credenciales de prueba.</p><form id="adminLoginForm"><label>Correo administrativo<input name="email" type="email" autocomplete="username" required placeholder="admin@aurora.test"></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label><label>Token administrativo<input name="token" type="password" autocomplete="off" required></label><button class="btn dark" type="submit">Entrar al panel privado</button></form><details class="auth-demo-note"><summary>Mostrar credenciales ficticias de prueba</summary><p><strong>Correo:</strong> admin@aurora.test<br><strong>Contraseña:</strong> AuroraAdmin!2026_Test<br><strong>Token:</strong> AURORA-TEST-9F3A7C21-B8D4E650-2A1C9D73-F6B05E84</p></details><div class="auth-switch"><button class="btn ghost sm" type="button" data-a="auth-user-mode">Volver al ingreso con PIN</button></div></div>`);
-  $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label','Acceso de administración');
+function passwordResetModal(){
+  modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Recuperación</p><h2>Restablecer contraseña</h2><p>Escribe el correo asociado a tu cuenta. Recibirás un enlace para crear una contraseña nueva.</p><form id="passwordResetForm"><label>Correo electrónico<input name="email" type="email" autocomplete="email" required placeholder="tu@correo.com"></label><button class="btn dark" type="submit">Enviar enlace</button></form><div class="auth-switch"><button class="btn ghost sm" type="button" data-a="auth-signin-mode">Volver a ingresar</button></div></div>`);
+  $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label','Recuperar contraseña');
+}
+function newPasswordModal(){
+  modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Seguridad</p><h2>Elige una contraseña nueva</h2><form id="updatePasswordForm"><label>Nueva contraseña<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><label>Repite la contraseña<input name="confirm" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark" type="submit">Guardar contraseña</button></form></div>`);
+  $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label','Cambiar contraseña');
+}
+async function syncAuthSession(session,eventName='INITIAL_SESSION'){
+  if(!session?.user){
+    setSes(null);
+    if(typeof render==='function')render();
+    return;
+  }
+  const user=session.user;
+  let role='user';
+  try{
+    const {data,error}=await supabaseClient.from('user_roles').select('role').eq('user_id',user.id);
+    if(error)throw error;
+    if((data||[]).some(row=>row.role==='admin'))role='admin';
+  }catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
+  setSes({id:user.id,email:user.email||'',role});
+  if(typeof render==='function')render();
+  if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
 }
 function renderAdminDashboard(){
   const pending=db.filter(item=>item.status!=='approved'&&item.status!=='banned').length;
@@ -2170,8 +2194,9 @@ document.addEventListener('click',e=>{
   else if(a==='edit-project'){projectModal(db.find(item=>item.type==='projects'&&String(item.id)===String(id))||null)}
   else if(a==='go'){if(it){it.clicks=(it.clicks||0)+1;save()}}
   else if(a==='auth')authModal();
-  else if(a==='auth-admin-mode')adminAuthModal();
-  else if(a==='auth-user-mode')authModal();
+  else if(a==='auth-signup-mode')authModal(after,'signup');
+  else if(a==='auth-signin-mode')authModal(after,'signin');
+  else if(a==='auth-forgot')passwordResetModal();
   else if(a==='join')ses?joinModal():authModal(joinModal);
   else if(a==='sort-direction'){sortDirection=sortDirection==='asc'?'desc':'asc';updateSortDirection();render()}
   else if(a==='filter-tag'){q=b.dataset.tag||'';tab=b.dataset.tab==='projects'?'projects':'users';$('#q').value=q;render();window.scrollTo({top:0,behavior:'smooth'})}
@@ -2179,8 +2204,8 @@ document.addEventListener('click',e=>{
   else if(a==='new')formModal(id);
   else if(a==='edit')formModal(it.type,it);
   else if(a==='del'){if(confirm('¿Eliminar esta ficha y sus datos? No se puede deshacer.')){if(it?.type==='users')db=db.filter(i=>i.id!==id&&!(i.type==='projects'&&i.owner===it.owner));else db=db.filter(i=>i.id!==id);save();render();if(tab!=='settings')mine();else toast('Ficha eliminada.')}}
-  else if(a==='nuke'){if(confirm('¿Eliminar todos tus datos de Aurora? No se puede deshacer.')){db=db.filter(i=>i.owner!==ses.email);save();setSes(null);close();render();toast('Tus datos fueron eliminados.')}}
-  else if(a==='out'){setSes(null);favoritesOnly=false;close();render()}
+  else if(a==='nuke'){if(confirm('¿Eliminar todos tus datos de Aurora? No se puede deshacer.')){db=db.filter(i=>i.owner!==ses.email);save();supabaseClient.auth.signOut();close();render();toast('Se cerró tu sesión. La eliminación definitiva de datos se habilitará al completar la migración del backend.')}}
+  else if(a==='out'){supabaseClient.auth.signOut().then(({error})=>{if(error)toast('No se pudo cerrar la sesión: '+error.message);else{favoritesOnly=false;close();}})}
   else if(a==='admin')admin();
   else if(a==='review-reports')reviewReports();
   else if(a==='admin-console')admin();
@@ -2195,19 +2220,34 @@ document.addEventListener('click',e=>{
   else if(a==='ok'){const limit=LIM[it?.type];if(limit&&n(it.type)>=limit)toast('Los cupos están llenos.');else{it.status='approved';if(it.type==='groups')it.verifiedAt=new Date().toISOString();logAction('Aprobó solicitud',itemLabel(id));save();render();admin()}}
   else if(a==='no'){const why=(prompt('Motivo del rechazo (el usuario podrá verlo):')||'').trim();if(!why)return;if(it){it.status='rejected';it.rejectReason=why.slice(0,300);logAction('Rechazó solicitud',itemLabel(id)+' — '+why.slice(0,80));save()}admin()}
 });
-document.addEventListener('submit',e=>{
+document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,d=new FormData(f);
-  if(f.id==='userPinLogin'){
-    const pin=String(d.get('pin')||'').trim();
-    if(pin!==DEMO_USER_PIN){toast('PIN incorrecto. Revisa los seis dígitos e inténtalo nuevamente.');return;}
-    setSes({email:DEMO_USER_EMAIL,role:'user'});close();render();toast('Sesión de usuario iniciada.');const nx=after;after=null;if(nx)nx();
-  }
-  else if(f.id==='adminLoginForm'){
+  if(f.id==='supabaseAuthForm'){
     const email=String(d.get('email')||'').trim().toLowerCase();
     const password=String(d.get('password')||'');
-    const token=String(d.get('token')||'');
-    if(email!==ADMIN||password!==ADMIN_PASSWORD||token!==ADMIN_TOKEN){toast('Credenciales administrativas incorrectas.');return;}
-    setSes({email:ADMIN,role:'admin'});close();adminSection='dashboard';tab='users';render();toast('Acceso administrativo concedido.');
+    const mode=f.dataset.mode;
+    const result=mode==='signup'
+      ? await supabaseClient.auth.signUp({email,password,options:{emailRedirectTo:SITE_URL}})
+      : await supabaseClient.auth.signInWithPassword({email,password});
+    if(result.error){toast(result.error.message||'No se pudo completar la autenticación.');return;}
+    if(mode==='signup'){
+      close();toast('Cuenta creada. Revisa tu correo y confirma la dirección antes de ingresar.');
+    }else{
+      close();toast('Inicio de sesión correcto.');const nx=after;after=null;if(nx)nx();
+    }
+  }
+  else if(f.id==='passwordResetForm'){
+    const email=String(d.get('email')||'').trim().toLowerCase();
+    const {error}=await supabaseClient.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL});
+    if(error){toast('No se pudo enviar el enlace: '+error.message);return;}
+    close();toast('Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.');
+  }
+  else if(f.id==='updatePasswordForm'){
+    const password=String(d.get('password')||''),confirmPassword=String(d.get('confirm')||'');
+    if(password.length<8||password!==confirmPassword){toast('Las contraseñas deben coincidir y tener al menos 8 caracteres.');return;}
+    const {error}=await supabaseClient.auth.updateUser({password});
+    if(error){toast('No se pudo actualizar la contraseña: '+error.message);return;}
+    close();toast('Contraseña actualizada correctamente.');
   }
   else if(f.id==='announcementForm')saveAnnouncementForm(f,d);
   else if(f.id==='reportForm')saveReportForm(f,d);
@@ -2274,6 +2314,8 @@ function exportMyData(){
 }
 (()=>{const sh=$('#sheet');sh.setAttribute('role','dialog');sh.setAttribute('aria-modal','true');sh.setAttribute('tabindex','-1')})();
 load();render();
+supabaseClient.auth.onAuthStateChange((event,session)=>{Promise.resolve().then(()=>syncAuthSession(session,event));});
+supabaseClient.auth.getSession().then(({data,error})=>{if(error){console.error('No se pudo recuperar la sesión de Supabase:',error);return;}return syncAuthSession(data.session,'INITIAL_SESSION');});
 </script>
 </body>
 </html>
