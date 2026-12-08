@@ -2002,6 +2002,7 @@ async function syncAuthSession(session,eventName='INITIAL_SESSION'){
     if((data||[]).some(row=>row.role==='admin'))role='admin';
   }catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
   setSes({id:user.id,email:user.email||'',role});
+  try{await persistOwnAuroraData();}catch(error){console.error('No se pudo sincronizar la ficha local con Supabase:',error);}
   if(typeof render==='function')render();
   if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
 }
@@ -2064,6 +2065,7 @@ function saveForm(f,d){
     m=full?'Los cupos están llenos: quedaste en la lista de espera.':'Solicitud enviada. Se revisa a mano antes de publicarse.'
   }
   save();close();render();toast(m);
+  persistOwnAuroraData().catch(error=>{console.error(error);toast('La ficha quedó guardada localmente, pero no se pudo sincronizar con Supabase.');});
 }
 function mine(){
   const my=db.filter(i=>i.owner===ses.email);
@@ -2131,7 +2133,7 @@ function reviewReports(){
   modal(`<h2>Revisar reportes <span class="report-count-heading">${pending.length}</span></h2><p class="hint">Denuncias enviadas por usuarios sobre fichas, comunidades y proyectos.</p>${pending.slice().sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)).map(report=>`<div class="report-admin-row"><div><strong>${report.urgent?'⚠ URGENTE · ':''}${esc(report.targetName)}</strong><small>${labels[report.targetType]||'Publicación'} · ${esc(report.reason)} · ${formatPostDate(report.createdAt)}</small>${report.detail?`<p>${esc(report.detail)}</p>`:''}<small>Propietario: ${esc(report.targetOwner||'No disponible')}</small></div><div><button class="btn dark sm" data-a="resolve-report" data-id="${esc(report.id)}">Marcar revisada</button></div></div>`).join('')||'<p>No hay reportes pendientes. ¡Todo tranquilo!</p>'}`);
 }
 
-async async function auroraAdminCall(body){
+async async async function auroraAdminCall(body){
   const {data,error}=await supabaseClient.functions.invoke('aurora-admin',{body});
   if(error)throw error;
   if(data?.error)throw new Error(data.error);
@@ -2250,7 +2252,13 @@ document.addEventListener('click',e=>{
   if(e.target.id==='modal'){close();return}
   const b=e.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,id=b.dataset.id,it=db.find(i=>i.id===id);
-  if(a==='aurora-admin-users'||a==='aurora-refresh-users'){auroraAdminUsers()}\n  else if(a==='aurora-edit-user'){auroraEditUserModal(id)}\n  else if(a==='aurora-suspend-user'){auroraAdminUserAction('suspend',id)}\n  else if(a==='aurora-ban-user'){auroraAdminUserAction('ban',id)}\n  else if(a==='aurora-unban-user'){auroraAdminUserAction('unban',id)}\n  else if(a==='aurora-delete-user'){auroraAdminUserAction('delete',id)}\n  else if(a==='admin-nav'){
+  if(a==='aurora-admin-users'||a==='aurora-refresh-users'){auroraAdminUsers()}
+  else if(a==='aurora-edit-user'){auroraEditUserModal(id)}
+  else if(a==='aurora-suspend-user'){auroraAdminUserAction('suspend',id)}
+  else if(a==='aurora-ban-user'){auroraAdminUserAction('ban',id)}
+  else if(a==='aurora-unban-user'){auroraAdminUserAction('unban',id)}
+  else if(a==='aurora-delete-user'){auroraAdminUserAction('delete',id)}
+  else if(a==='admin-nav'){
     if(!isAdmin())return;
     adminSection=id==='dashboard'?'dashboard':'directory';
     if(id!=='dashboard'){tab=id;q='';$('#q').value='';favoritesOnly=false;}
@@ -2325,7 +2333,12 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,d=new FormData(f);
-  if(f.id==='auroraAdminEditForm'){\n    if(!isAdmin())return;\n    const genres=String(d.get('genres')||'').split(',').map(x=>x.trim()).filter(Boolean);\n    try{await auroraAdminCall({action:'edit_profile',user_id:f.dataset.userId,alias:String(d.get('alias')||'').trim(),characters_text:String(d.get('characters_text')||''),genres,seek:String(d.get('seek')||''),offer:String(d.get('offer')||''),reject:String(d.get('reject')||''),image_url:String(d.get('image_url')||'').trim()||null});toast('Perfil actualizado.');await auroraAdminUsers();}catch(error){toast(error.message||'No se pudo guardar el perfil.');}\n  }\n  else if(f.id==='supabaseAuthForm'){
+  if(f.id==='auroraAdminEditForm'){
+    if(!isAdmin())return;
+    const genres=String(d.get('genres')||'').split(',').map(x=>x.trim()).filter(Boolean);
+    try{await auroraAdminCall({action:'edit_profile',user_id:f.dataset.userId,alias:String(d.get('alias')||'').trim(),characters_text:String(d.get('characters_text')||''),genres,seek:String(d.get('seek')||''),offer:String(d.get('offer')||''),reject:String(d.get('reject')||''),image_url:String(d.get('image_url')||'').trim()||null});toast('Perfil actualizado.');await auroraAdminUsers();}catch(error){toast(error.message||'No se pudo guardar el perfil.');}
+  }
+  else if(f.id==='supabaseAuthForm'){
     const email=String(d.get('email')||'').trim().toLowerCase();
     const password=String(d.get('password')||'');
     const mode=f.dataset.mode;
