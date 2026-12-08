@@ -1,0 +1,8 @@
+AURORA 7.6 · REFINAMIENTO ESTÉTICO
+
+Publicación en GitHub Pages:
+1. Descomprime el paquete.
+2. Sube index.html, favicon.webp, logo-aurora.webp, .nojekyll y este LEEME.txt a la raíz del repositorio.
+3. En Settings > Pages selecciona Deploy from a branch, main y /(root).
+
+Esta edición conserva la navegación, los formularios, los cinco estilos visuales y las funciones de la versión 7.5. Los datos continúan guardándose localmente en el navegador; no hay backend ni autenticación segura.
