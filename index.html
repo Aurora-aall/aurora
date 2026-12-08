@@ -1970,7 +1970,7 @@ function saveProjectForm(form,data){
   else{
     db.push({id:`project-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString(),...values});
   }
-  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');\n  persistOwnAuroraData().catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
+  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');\n  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
 }
 
 function authModal(next,mode='signin'){
@@ -2065,7 +2065,7 @@ function saveForm(f,d){
     m=full?'Los cupos están llenos: quedaste en la lista de espera.':'Solicitud enviada. Se revisa a mano antes de publicarse.'
   }
   save();close();render();toast(m);
-  persistOwnAuroraData().catch(error=>{console.error(error);toast('La ficha quedó guardada localmente, pero no se pudo sincronizar con Supabase.');});
+  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('La ficha quedó guardada localmente, pero no se pudo sincronizar con Supabase.');});
 }
 function mine(){
   const my=db.filter(i=>i.owner===ses.email);
@@ -2133,13 +2133,13 @@ function reviewReports(){
   modal(`<h2>Revisar reportes <span class="report-count-heading">${pending.length}</span></h2><p class="hint">Denuncias enviadas por usuarios sobre fichas, comunidades y proyectos.</p>${pending.slice().sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)).map(report=>`<div class="report-admin-row"><div><strong>${report.urgent?'⚠ URGENTE · ':''}${esc(report.targetName)}</strong><small>${labels[report.targetType]||'Publicación'} · ${esc(report.reason)} · ${formatPostDate(report.createdAt)}</small>${report.detail?`<p>${esc(report.detail)}</p>`:''}<small>Propietario: ${esc(report.targetOwner||'No disponible')}</small></div><div><button class="btn dark sm" data-a="resolve-report" data-id="${esc(report.id)}">Marcar revisada</button></div></div>`).join('')||'<p>No hay reportes pendientes. ¡Todo tranquilo!</p>'}`);
 }
 
-async async async function auroraAdminCall(body){
+async async async async function auroraAdminCall(body){
   const {data,error}=await supabaseClient.functions.invoke('aurora-admin',{body});
   if(error)throw error;
   if(data?.error)throw new Error(data.error);
   return data;
 }
-async function persistOwnAuroraData(){
+async function persistOwnAuroraData(force=false){
   if(!ses?.id||!ses?.email)return;
   const own=db.filter(item=>item.owner===ses.email);
   const profile=own.find(item=>item.type==='users');
@@ -2154,6 +2154,7 @@ async function persistOwnAuroraData(){
     };
     const {data:existing,error:readError}=await supabaseClient.from('profiles').select('id').eq('id',ses.id).maybeSingle();
     if(readError)throw readError;
+    if(existing&&!force)return;
     if(existing){
       const {status,...editable}=values;
       const {error}=await supabaseClient.from('profiles').update(editable).eq('id',ses.id);
@@ -2177,8 +2178,8 @@ async function persistOwnAuroraData(){
     const {data:existing,error:readError}=await supabaseClient.from('communities').select('id').eq('owner_id',ses.id).maybeSingle();
     if(readError)throw readError;
     const result=existing
-      ?await supabaseClient.from('communities').update(values).eq('owner_id',ses.id)
-      :await supabaseClient.from('communities').insert({...values,status:community.status||'pending'});
+      ?(force?await supabaseClient.from('communities').update(values).eq('owner_id',ses.id):{error:null})
+      :await supabaseClient.from('communities').insert({...values,status:'pending'});
     if(result.error)throw result.error;
   }
   const project=own.find(item=>item.type==='projects');
@@ -2189,8 +2190,8 @@ async function persistOwnAuroraData(){
     const {data:existing,error:readError}=await supabaseClient.from('projects').select('id').eq('owner_id',ses.id).maybeSingle();
     if(readError)throw readError;
     const result=existing
-      ?await supabaseClient.from('projects').update(values).eq('owner_id',ses.id)
-      :await supabaseClient.from('projects').insert({...values,status:project.status||'pending'});
+      ?(force?await supabaseClient.from('projects').update(values).eq('owner_id',ses.id):{error:null})
+      :await supabaseClient.from('projects').insert({...values,status:'pending'});
     if(result.error)throw result.error;
   }
 }
