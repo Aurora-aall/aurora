@@ -1970,7 +1970,8 @@ function saveProjectForm(form,data){
   else{
     db.push({id:`project-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString(),...values});
   }
-  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');\n  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
+  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');
+  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
 }
 
 function authModal(next,mode='signin'){
