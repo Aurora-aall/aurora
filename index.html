@@ -1971,6 +1971,7 @@ function saveProjectForm(form,data){
     db.push({id:`project-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString(),...values});
   }
   save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');
+  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('El proyecto quedó guardado localmente, pero no se pudo sincronizar con Supabase.');});
 }
 
 function authModal(next,mode='signin'){
@@ -2002,6 +2003,7 @@ async function syncAuthSession(session,eventName='INITIAL_SESSION'){
     if((data||[]).some(row=>row.role==='admin'))role='admin';
   }catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
   setSes({id:user.id,email:user.email||'',role});
+  try{await persistOwnAuroraData();}catch(error){console.error('No se pudo sincronizar la ficha local con Supabase:',error);}
   if(typeof render==='function')render();
   if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
 }
@@ -2064,6 +2066,7 @@ function saveForm(f,d){
     m=full?'Los cupos están llenos: quedaste en la lista de espera.':'Solicitud enviada. Se revisa a mano antes de publicarse.'
   }
   save();close();render();toast(m);
+  persistOwnAuroraData(true).catch(error=>{console.error(error);toast('La ficha quedó guardada localmente, pero no se pudo sincronizar con Supabase.');});
 }
 function mine(){
   const my=db.filter(i=>i.owner===ses.email);
@@ -2130,6 +2133,111 @@ function reviewReports(){
   const pending=reports.filter(report=>report.status==='pending');
   modal(`<h2>Revisar reportes <span class="report-count-heading">${pending.length}</span></h2><p class="hint">Denuncias enviadas por usuarios sobre fichas, comunidades y proyectos.</p>${pending.slice().sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)).map(report=>`<div class="report-admin-row"><div><strong>${report.urgent?'⚠ URGENTE · ':''}${esc(report.targetName)}</strong><small>${labels[report.targetType]||'Publicación'} · ${esc(report.reason)} · ${formatPostDate(report.createdAt)}</small>${report.detail?`<p>${esc(report.detail)}</p>`:''}<small>Propietario: ${esc(report.targetOwner||'No disponible')}</small></div><div><button class="btn dark sm" data-a="resolve-report" data-id="${esc(report.id)}">Marcar revisada</button></div></div>`).join('')||'<p>No hay reportes pendientes. ¡Todo tranquilo!</p>'}`);
 }
+
+async function auroraAdminCall(body){
+  const {data,error}=await supabaseClient.functions.invoke('aurora-admin',{body});
+  if(error)throw error;
+  if(data?.error)throw new Error(data.error);
+  return data;
+}
+async function persistOwnAuroraData(force=false){
+  if(!ses?.id||!ses?.email)return;
+  const own=db.filter(item=>item.owner===ses.email);
+  const profile=own.find(item=>item.type==='users');
+  if(profile){
+    const values={
+      id:ses.id,user_code:String(profile.userCode||'').toUpperCase(),alias:String(profile.alias||'').slice(0,60),
+      characters_text:String(profile.chars||'').slice(0,1200),genres:Array.isArray(profile.genres)?profile.genres:[],
+      seek:String(profile.seek||'').slice(0,1600),offer:String(profile.offer||'').slice(0,1600),
+      reject:String(profile.reject||'').slice(0,1200),legacy_member:Boolean(profile.legacy),
+      division:profile.legacy&&profile.div?profile.div:null,rhythm:profile.rhythm||null,
+      modality:profile.modality||null,image_url:profile.image||null,status:'pending'
+    };
+    const {data:existing,error:readError}=await supabaseClient.from('profiles').select('id').eq('id',ses.id).maybeSingle();
+    if(readError)throw readError;
+    if(!existing||force){
+    if(existing){
+      const {status,...editable}=values;
+      const {error}=await supabaseClient.from('profiles').update(editable).eq('id',ses.id);
+      if(error)throw error;
+    }else{
+      const {error}=await supabaseClient.from('profiles').insert(values);
+      if(error)throw error;
+    }
+    const contact=profile.contact||{};
+    const {error:contactError}=await supabaseClient.from('profile_contacts').upsert({
+      profile_id:ses.id,facebook:contact.Facebook||null,discord:contact.Discord||null,
+      whatsapp:contact.WhatsApp||null,telegram:contact.Telegram||null,
+      other_links:Array.isArray(profile.otherLinks)?profile.otherLinks:[]
+    },{onConflict:'profile_id'});
+    if(contactError)throw contactError;
+    }
+  }
+  const community=own.find(item=>item.type==='groups');
+  if(community){
+    const values={owner_id:ses.id,name:String(community.name||'').slice(0,100),description:String(community.desc||'').slice(0,1800),
+      genres:Array.isArray(community.genres)?community.genres:[],recruiting:Boolean(community.recruit),website_url:community.link||null};
+    const {data:existing,error:readError}=await supabaseClient.from('communities').select('id').eq('owner_id',ses.id).maybeSingle();
+    if(readError)throw readError;
+    const result=existing
+      ?(force?await supabaseClient.from('communities').update(values).eq('owner_id',ses.id):{error:null})
+      :await supabaseClient.from('communities').insert({...values,status:'pending'});
+    if(result.error)throw result.error;
+  }
+  const project=own.find(item=>item.type==='projects');
+  if(project){
+    const values={owner_id:ses.id,title:String(project.title||'').slice(0,110),category:project.category,
+      description:String(project.description||'').slice(0,900),image_url:project.image||null,
+      links:Array.isArray(project.links)?project.links:[],keywords:Array.isArray(project.keywords)?project.keywords:[]};
+    const {data:existing,error:readError}=await supabaseClient.from('projects').select('id').eq('owner_id',ses.id).maybeSingle();
+    if(readError)throw readError;
+    const result=existing
+      ?(force?await supabaseClient.from('projects').update(values).eq('owner_id',ses.id):{error:null})
+      :await supabaseClient.from('projects').insert({...values,status:'pending'});
+    if(result.error)throw result.error;
+  }
+}
+async function auroraAdminUsers(){
+  if(!isAdmin()){toast('Solo la administración puede acceder.');return;}
+  modal('<div class="admin-console"><p class="panel-kicker">Aurora · Administración</p><h2>Gestión de cuentas</h2><p class="hint">Cuentas registradas en Supabase. Las fichas guardadas solo en otros navegadores no se pueden ver hasta que su propietario inicie sesión y las sincronice.</p><p>Cargando usuarios…</p></div>');
+  try{
+    const data=await auroraAdminCall({action:'list'});
+    const users=data.users||[];
+    const rows=users.map(user=>{
+      const p=user.profile||{},m=user.moderation;
+      const label=p.alias||p.user_code||'Sin ficha sincronizada';
+      const state=m?.status==='banned'?'Bloqueada':m?.status==='suspended'?'Suspendida':user.banned_until?'Bloqueada':'Activa';
+      const protectedUser=user.is_admin;
+      return '<div class="row"><div style="min-width:0"><b>'+esc(label)+'</b><br><small>'+esc(user.email||'Sin correo')+' · '+state+'</small><br><small>'+(user.profile?'Perfil sincronizado':'Sin perfil en Supabase')+' · '+(user.communities?.length||0)+' comunidades · '+(user.projects?.length||0)+' proyectos</small>'+(m?.reason?'<br><small>Motivo: '+esc(m.reason)+'</small>':'')+'</div><div class="acts">'+(user.profile?'<button class="btn ghost sm" data-a="aurora-edit-user" data-id="'+esc(user.id)+'">Editar perfil</button>':'')+(protectedUser?'<span class="hint">Cuenta protegida</span>':(m?'<button class="btn dark sm" data-a="aurora-unban-user" data-id="'+esc(user.id)+'">Quitar sanción</button>':'<button class="btn ghost sm" data-a="aurora-suspend-user" data-id="'+esc(user.id)+'">Suspender</button><button class="btn ghost sm" data-a="aurora-ban-user" data-id="'+esc(user.id)+'">Ban</button>')+'<button class="btn ghost sm" data-a="aurora-delete-user" data-id="'+esc(user.id)+'">Eliminar cuenta</button>')+'</div></div>';
+    }).join('');
+    modal('<div class="admin-console"><p class="panel-kicker">Aurora · Administración</p><h2>Gestión de cuentas</h2><p class="hint">'+users.length+' cuentas encontradas. Suspender oculta fichas e impide modificaciones; ban además bloquea el inicio de sesión. Eliminar borra definitivamente la cuenta y sus datos asociados.</p><div class="admin-console-actions"><button class="btn ghost sm" data-a="aurora-refresh-users">Actualizar lista</button><button class="btn ghost sm" data-a="admin">Volver</button></div>'+ (rows||'<p>No hay cuentas registradas.</p>')+'</div>');
+  }catch(error){modal('<div class="admin-console"><h2>No se pudo cargar la gestión</h2><p>'+esc(error.message||'Error al consultar Supabase')+'</p><button class="btn ghost" data-a="aurora-refresh-users">Reintentar</button></div>');}
+}
+async function auroraAdminUserAction(action,id){
+  if(!isAdmin())return;
+  const reason=['suspend','ban','delete'].includes(action)?String(prompt('Motivo de la acción (máximo 300 caracteres):')||'').trim():'';
+  if(['suspend','ban','delete'].includes(action)&&!reason){toast('Escribe un motivo para continuar.');return;}
+  if(action==='delete'){
+    const email=prompt('Esta acción es irreversible. Escribe exactamente ELIMINAR para borrar esta cuenta y sus datos.');
+    if(email!=='ELIMINAR')return;
+  }else if(['suspend','ban'].includes(action)){
+    const label=action==='ban'?'bloquear el acceso':'suspender la cuenta';
+    if(!confirm('¿Confirmas '+label+'?'))return;
+  }
+  try{
+    await auroraAdminCall({action,user_id:id,reason});
+    toast(action==='delete'?'Cuenta eliminada.':action==='ban'?'Cuenta bloqueada.':action==='suspend'?'Cuenta suspendida.':'Sanción retirada.');
+    await auroraAdminUsers();
+  }catch(error){toast(error.message||'No se pudo completar la acción.');}
+}
+function auroraEditUserModal(userId){
+  auroraAdminCall({action:'list'}).then(data=>{
+    const user=(data.users||[]).find(item=>item.id===userId),p=user?.profile;
+    if(!p){toast('La cuenta todavía no tiene un perfil sincronizado.');return;}
+    modal('<div class="admin-console"><h2>Editar perfil</h2><p class="hint">'+esc(user.email||'')+'</p><form id="auroraAdminEditForm" data-user-id="'+esc(userId)+'"><label>Alias<input name="alias" required maxlength="60" value="'+esc(p.alias||'')+'"></label><label>Personajes o fandoms<textarea name="characters_text" maxlength="1200" rows="2">'+esc(p.characters_text||'')+'</textarea></label><label>Géneros (separados por coma)<input name="genres" value="'+esc((p.genres||[]).join(', '))+'"></label><label>Qué busca<textarea name="seek" maxlength="1600" rows="2">'+esc(p.seek||'')+'</textarea></label><label>Qué ofrece<textarea name="offer" maxlength="1600" rows="2">'+esc(p.offer||'')+'</textarea></label><label>Qué rechaza<textarea name="reject" maxlength="1200" rows="2">'+esc(p.reject||'')+'</textarea></label><label>Imagen (URL)<input name="image_url" type="url" value="'+esc(p.image_url||'')+'"></label><div class="acts"><button class="btn dark" type="submit">Guardar cambios</button><button class="btn ghost" type="button" data-a="aurora-refresh-users">Cancelar</button></div></form></div>');
+  }).catch(error=>toast(error.message||'No se pudo abrir el perfil.'));
+}
+
 function admin(){
   if(!isAdmin()){toast('Solo la administración puede acceder.');return;}
   const p=db.filter(i=>i.status!=='approved'&&i.status!=='banned'&&i.status!=='rejected');
@@ -2138,16 +2246,20 @@ function admin(){
   const pendingReports=reports.filter(report=>report.status==='pending');
   const pendingEmergencies=emergencies.filter(message=>message.status==='pending');
   modal(`<div class="admin-console"><p class="panel-kicker">Aurora · Administración</p><h2>Panel de administración</h2><div class="admin-console-actions"><button class="btn dark sm" data-a="admin">Solicitudes (${p.length})</button><button class="btn ghost sm" data-a="review-reports">Reportes (${pendingReports.length})</button><button class="btn ghost sm" data-a="review-emergencies">Mensajes <span class="report-count">${pendingEmergencies.length}</span></button></div><h3>Solicitudes pendientes</h3>${p.map(i=>`<div class="row"><div><b>${esc(i.name||i.alias||i.title)}</b><br><small>${labels[i.type]||'Ficha'}. Estado: ${ST[i.status]||'en revisión'}. Correo: ${esc(i.owner)}</small></div><div><button class="btn dark sm" data-a="ok" data-id="${esc(i.id)}">Aprobar</button> <button class="btn ghost sm" data-a="no" data-id="${esc(i.id)}">Rechazar</button></div></div>`).join('')||'<p>No hay solicitudes pendientes.</p>'}
-  <h3>Suspender usuarios, comunidades y proyectos</h3><p class="hint">Una suspensión oculta el contenido público. Suspender un usuario también suspende sus fichas y proyectos.</p>${db.filter(i=>i.status==='approved').map(i=>`<div class="row"><div><b>${esc(i.alias||i.name||i.title)}</b><br><small>${labels[i.type]} · ${esc(i.owner||'')}</small></div><button class="btn ghost sm" data-a="ban" data-id="${esc(i.id)}">Suspender</button></div>`).join('')||'<p>No hay publicaciones activas.</p>'}
-  <h3>Suspensiones activas (${banned.length})</h3>${banned.map(i=>`<div class="row"><div><b>${esc(i.alias||i.name||i.title)}</b><br><small>${labels[i.type]} · ${esc(i.owner||'')}</small></div><button class="btn dark sm" data-a="unban" data-id="${esc(i.id)}">Reactivar</button></div>`).join('')||'<p>No hay suspensiones activas.</p>'}
-  <h3>Visitas enviadas a cada comunidad</h3>${db.filter(i=>i.type==='groups'&&i.status==='approved').map(i=>`<p>${esc(i.name)}: ${i.clicks||0}</p>`).join('')}</div>`);
+  <h3>Gestión de cuentas</h3><p class="hint">Administra cuentas registradas, edita perfiles y aplica suspensiones o bloqueos reales.</p><button class="btn dark sm" data-a="aurora-admin-users">Abrir gestión de usuarios</button><h3>Moderación centralizada</h3><p class="hint">Las suspensiones y bloqueos reales se gestionan desde «Gestión de cuentas», conectada a Supabase. No uses los antiguos controles locales para sancionar usuarios.</p><h3>Visitas enviadas a cada comunidad</h3>${db.filter(i=>i.type==='groups'&&i.status==='approved').map(i=>`<p>${esc(i.name)}: ${i.clicks||0}</p>`).join('')}</div>`);
 }
 
 document.addEventListener('click',e=>{
   if(e.target.id==='modal'){close();return}
   const b=e.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,id=b.dataset.id,it=db.find(i=>i.id===id);
-  if(a==='admin-nav'){
+  if(a==='aurora-admin-users'||a==='aurora-refresh-users'){auroraAdminUsers()}
+  else if(a==='aurora-edit-user'){auroraEditUserModal(id)}
+  else if(a==='aurora-suspend-user'){auroraAdminUserAction('suspend',id)}
+  else if(a==='aurora-ban-user'){auroraAdminUserAction('ban',id)}
+  else if(a==='aurora-unban-user'){auroraAdminUserAction('unban',id)}
+  else if(a==='aurora-delete-user'){auroraAdminUserAction('delete',id)}
+  else if(a==='admin-nav'){
     if(!isAdmin())return;
     adminSection=id==='dashboard'?'dashboard':'directory';
     if(id!=='dashboard'){tab=id;q='';$('#q').value='';favoritesOnly=false;}
@@ -2222,7 +2334,12 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target,d=new FormData(f);
-  if(f.id==='supabaseAuthForm'){
+  if(f.id==='auroraAdminEditForm'){
+    if(!isAdmin())return;
+    const genres=String(d.get('genres')||'').split(',').map(x=>x.trim()).filter(Boolean);
+    try{await auroraAdminCall({action:'edit_profile',user_id:f.dataset.userId,alias:String(d.get('alias')||'').trim(),characters_text:String(d.get('characters_text')||''),genres,seek:String(d.get('seek')||''),offer:String(d.get('offer')||''),reject:String(d.get('reject')||''),image_url:String(d.get('image_url')||'').trim()||null});toast('Perfil actualizado.');await auroraAdminUsers();}catch(error){toast(error.message||'No se pudo guardar el perfil.');}
+  }
+  else if(f.id==='supabaseAuthForm'){
     const email=String(d.get('email')||'').trim().toLowerCase();
     const password=String(d.get('password')||'');
     const mode=f.dataset.mode;
