@@ -1947,32 +1947,22 @@ function projectModal(project=null){
   </form></div>`);
   $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label',project?'Editar proyecto':'Inscribir proyecto');
 }
-function saveProjectForm(form,data){
-  if(!ses){toast('Inicia sesión para publicar un proyecto.');return;}
-  const owner=approvedUserProfile(ses.email);
-  if(!owner){toast('Necesitas una ficha de usuario aprobada para publicar proyectos.');return;}
-  const id=form.dataset.id;
-  const project=id?db.find(item=>item.type==='projects'&&String(item.id)===String(id)&&item.owner===ses.email):null;
-  if(id&&!project){toast('No se encontró tu proyecto o no tienes permiso para editarlo.');return;}
-  if(!id&&projectsForOwner(ses.email).length){toast('Cada cuenta puede inscribir un solo proyecto. Modifica tu proyecto existente.');return;}
-  const title=String(data.get('title')||'').trim();
-  const category=String(data.get('category')||'').trim();
-  const description=String(data.get('description')||'').trim();
-  const rawImage=String(data.get('image')||'').trim();
-  const image=rawImage?safeImage(rawImage):'';
-  if(!title||!category||!description){toast('Completa el nombre, la categoría y la descripción del proyecto.');return;}
-  if(!PROJECT_CATEGORIES.includes(category)){toast('Selecciona una categoría válida.');return;}
-  if(rawImage&&!image){toast('El enlace de imagen no es válido. Usa una dirección HTTP o HTTPS.');return;}
-  const links=parseOtherLinks(String(data.get('links')||''));
-  const keywords=extractCharacterTags(String(data.get('keywords')||''));
-  const values={title,category,description,image,links,keywords};
-  if(project){Object.assign(project,values,{updatedAt:new Date().toISOString()});}
-  else{
-    db.push({id:`project-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString(),...values});
-  }
-  save();close();tab='settings';render();toast(project?'Proyecto actualizado.':'Inscripción enviada. Se revisará antes de publicarse.');
+async function saveProjectForm(form,data){
+ if(!ses?.id){toast('Inicia sesión para publicar un proyecto.');return;}
+ if(!approvedUserProfile(ses.email)){toast('Necesitas una ficha de usuario aprobada para publicar proyectos.');return;}
+ const id=form.dataset.id,project=id?db.find(x=>x.type==='projects'&&String(x.id)===String(id)&&x.owner===ses.email):null;
+ if(id&&!project){toast('No se encontró tu proyecto o no tienes permiso para editarlo.');return;}
+ if(!id&&projectsForOwner(ses.email).length){toast('Cada cuenta puede inscribir un solo proyecto. Modifica tu proyecto existente.');return;}
+ const title=String(data.get('title')||'').trim(),category=String(data.get('category')||'').trim(),description=String(data.get('description')||'').trim(),rawImage=String(data.get('image')||'').trim(),image=rawImage?safeImage(rawImage):'';
+ if(!title||!category||!description){toast('Completa el nombre, la categoría y la descripción del proyecto.');return;}
+ if(!PROJECT_CATEGORIES.includes(category)){toast('Selecciona una categoría válida.');return;}
+ if(rawImage&&!image){toast('El enlace de imagen no es válido. Usa una dirección HTTP o HTTPS.');return;}
+ const values={title,category,description,image,links:parseOtherLinks(String(data.get('links')||'')),keywords:extractCharacterTags(String(data.get('keywords')||''))};
+ const item=project||{id:'project-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),type:'projects',owner:ses.email,status:'pending',createdAt:new Date().toISOString()};
+ Object.assign(item,values,{updatedAt:new Date().toISOString()});
+ try{await persistFichaRecord(item);if(!project)db.push(item);save();close();tab='settings';await syncFichasFromSupabase({id:ses.id,email:ses.email});render();toast(project?'Proyecto actualizado en Supabase.':'Inscripción enviada y guardada en Supabase.');}
+ catch(error){supabaseError(error,'No se pudo guardar el proyecto en Supabase');}
 }
-
 function authModal(next,mode='signin'){
   after=next||null;
   authMode=mode==='signup'?'signup':'signin';
@@ -1988,22 +1978,54 @@ function newPasswordModal(){
   modal(`<div class="auth-form"><p class="panel-kicker">Aurora · Seguridad</p><h2>Elige una contraseña nueva</h2><form id="updatePasswordForm"><label>Nueva contraseña<input name="password" type="password" minlength="8" autocomplete="new-password" required></label><label>Repite la contraseña<input name="confirm" type="password" minlength="8" autocomplete="new-password" required></label><button class="btn dark" type="submit">Guardar contraseña</button></form></div>`);
   $('#sheet').setAttribute('role','dialog');$('#sheet').setAttribute('aria-modal','true');$('#sheet').setAttribute('aria-label','Cambiar contraseña');
 }
+
+function supabaseError(error,context){console.error(context,error);toast(context+': '+(error?.message||error?.details||'Error desconocido'));}
+function toLocalProfile(row,contact,email){return {id:row.id,type:'users',owner:email,status:row.status||'pending',userCode:row.user_code,alias:row.alias,chars:row.characters_text||'',charTags:extractCharacterTags(row.characters_text||''),genres:row.genres||[],seek:row.seek||'',offer:row.offer||'',reject:row.reject||'',legacy:!!row.legacy_member,div:row.division||'',rhythm:row.rhythm||'',modality:row.modality||'',image:row.image_url||'',hearts:Number(row.favorites_count)||0,contact:{Facebook:contact?.facebook||'',Discord:contact?.discord||'',WhatsApp:contact?.whatsapp||'',Telegram:contact?.telegram||''},otherLinks:Array.isArray(contact?.other_links)?contact.other_links:[],rejectReason:row.reject_reason||'',createdAt:row.created_at,updatedAt:row.updated_at};}
+function toLocalCommunity(row,email){return {id:row.id,type:'groups',owner:email,status:row.status||'pending',name:row.name,desc:row.description||'',genres:row.genres||[],recruit:!!row.recruiting,link:row.website_url||'',rejectReason:row.reject_reason||'',clicks:Number(row.clicks)||0,createdAt:row.created_at,updatedAt:row.updated_at};}
+function toLocalProject(row,email){return {id:row.id,type:'projects',owner:email,status:row.status||'pending',title:row.title,category:row.category,description:row.description,image:row.image_url||'',links:Array.isArray(row.links)?row.links:[],keywords:row.keywords||[],rejectReason:row.reject_reason||'',createdAt:row.created_at,updatedAt:row.updated_at};}
+async function persistFichaRecord(item){
+ if(!ses?.id)throw new Error('Inicia sesión nuevamente para guardar tu ficha.');
+ const status=item.status||'pending';
+ if(item.type==='users'){
+  const profile={id:ses.id,user_code:item.userCode||generateUniqueUserCode(),alias:item.alias,characters_text:item.chars||'',genres:item.genres||[],seek:item.seek||'',offer:item.offer||'',reject:item.reject||'',legacy_member:!!item.legacy,division:item.div||null,rhythm:item.rhythm||null,modality:item.modality||null,image_url:item.image||null,status,reject_reason:item.rejectReason||null,updated_at:new Date().toISOString()};
+  const {error}=await supabaseClient.from('profiles').upsert(profile,{onConflict:'id'});if(error)throw error;
+  const x=item.contact||{};
+  const {error:ce}=await supabaseClient.from('profile_contacts').upsert({profile_id:ses.id,facebook:x.Facebook||null,discord:x.Discord||null,whatsapp:x.WhatsApp||null,telegram:x.Telegram||null,other_links:Array.isArray(item.otherLinks)?item.otherLinks:[]},{onConflict:'profile_id'});
+  if(ce)throw ce;item.userCode=profile.user_code;return;
+ }
+ if(item.type==='groups'){
+  const row={owner_id:ses.id,name:item.name,description:item.desc||'',genres:item.genres||[],recruiting:!!item.recruit,website_url:item.link||null,status,reject_reason:item.rejectReason||null,updated_at:new Date().toISOString()};
+  if(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(item.id||'')))row.id=item.id;
+  const {error}=await supabaseClient.from('communities').upsert(row,{onConflict:'owner_id'});if(error)throw error;return;
+ }
+ if(item.type==='projects'){
+  const row={owner_id:ses.id,title:item.title,category:item.category,description:item.description,image_url:item.image||null,links:item.links||[],keywords:item.keywords||[],status,reject_reason:item.rejectReason||null,updated_at:new Date().toISOString()};
+  if(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(item.id||'')))row.id=item.id;
+  const {error}=await supabaseClient.from('projects').upsert(row,{onConflict:'owner_id'});if(error)throw error;return;
+ }
+ throw new Error('Tipo de ficha no reconocido.');
+}
+async function syncFichasFromSupabase(user){
+ const results=await Promise.all([supabaseClient.from('profiles').select('*'),supabaseClient.from('communities').select('*'),supabaseClient.from('projects').select('*'),supabaseClient.from('profile_contacts').select('*')]);
+ const labels=['perfiles','comunidades','proyectos','contactos'];results.forEach((r,i)=>{if(r.error)throw new Error('No se pudieron cargar '+labels[i]+': '+r.error.message);});
+ const [pr,cr,jr,tr]=results,email=user?.email||'',profiles=pr.data||[],communities=cr.data||[],projects=jr.data||[];
+ const contacts=new Map((tr.data||[]).map(x=>[x.profile_id,x]));
+ const owners=new Set([...profiles.map(x=>x.id),...communities.map(x=>x.owner_id),...projects.map(x=>x.owner_id)]);
+ const localMine=email?db.filter(x=>x.owner===email&&!x.sample&&['users','groups','projects'].includes(x.type)):[];
+ for(const item of localMine){if(owners.has(user.id))continue;try{await persistFichaRecord(item);owners.add(user.id);}catch(error){console.error('Migración local de ficha fallida:',error);}}
+ const remote=[...profiles.map(x=>toLocalProfile(x,contacts.get(x.id),x.id===user?.id?email:'')),...communities.map(x=>toLocalCommunity(x,x.owner_id===user?.id?email:'')),...projects.map(x=>toLocalProject(x,x.owner_id===user?.id?email:''))];
+ const samples=SEED.filter(x=>x.sample),failed=localMine.filter(x=>!owners.has(user.id));
+ db=[...samples,...remote.filter(x=>x.status==='approved'||x.owner===email),...failed];save();
+}
+
 async function syncAuthSession(session,eventName='INITIAL_SESSION'){
-  if(!session?.user){
-    setSes(null);
-    if(typeof render==='function')render();
-    return;
-  }
-  const user=session.user;
-  let role='user';
-  try{
-    const {data,error}=await supabaseClient.from('user_roles').select('role').eq('user_id',user.id);
-    if(error)throw error;
-    if((data||[]).some(row=>row.role==='admin'))role='admin';
-  }catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
-  setSes({id:user.id,email:user.email||'',role});
-  if(typeof render==='function')render();
-  if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
+ if(!session?.user){setSes(null);try{await syncFichasFromSupabase(null);}catch(error){console.error('No se pudieron cargar las fichas públicas:',error);}if(typeof render==='function')render();return;}
+ const user=session.user;let role='user';
+ try{const {data,error}=await supabaseClient.from('user_roles').select('role').eq('user_id',user.id);if(error)throw error;if((data||[]).some(x=>x.role==='admin'))role='admin';}
+ catch(error){console.error('No se pudo comprobar el rol de Aurora:',error);}
+ setSes({id:user.id,email:user.email||'',role});
+ try{await syncFichasFromSupabase(user);}catch(error){console.error('No se pudieron sincronizar las fichas:',error);toast(error.message||'No se pudieron cargar las fichas desde Supabase.');}
+ if(typeof render==='function')render();if(eventName==='PASSWORD_RECOVERY')newPasswordModal();
 }
 function renderAdminDashboard(){
   const pending=db.filter(item=>item.status!=='approved'&&item.status!=='banned').length;
@@ -2046,24 +2068,18 @@ function formModal(type,item){
   <label class="ck"><input type="checkbox" name="ok" required ${item?'checked':''}>Acepto que estos datos se muestren en Aurora. Puedo editarlos o borrarlos cuando quiera.</label><br>
   <button class="btn dark">${item?'Guardar cambios':'Enviar solicitud'}</button></form>`);
 }
-function saveForm(f,d){
-  const type=f.dataset.type,id=f.dataset.id,g=type==='groups',s=k=>String(d.get(k)||'').trim();
-  if(!id&&db.some(i=>i.owner===ses.email&&i.type===type)){toast('Cada cuenta puede tener una sola ficha de este tipo. Usa «Modificar ficha».');return;}
-  const chosenGenres=d.getAll('g');
-  const o={genres:chosenGenres.includes('Romance')&&chosenGenres.some(x=>ROMANCE_GENRES.includes(x))?chosenGenres.filter(x=>x!=='Romance'):chosenGenres};
-  if(g)Object.assign(o,{name:s('name'),desc:s('desc'),recruit:s('recruit')==='1',link:s('link')});
-  else{const tags=extractCharacterTags(s('chars'));Object.assign(o,{alias:s('alias'),chars:tags.join(', '),charTags:tags,image:s('image'),seek:s('seek'),reject:s('reject'),offer:s('offer'),legacy:s('legacy')==='1',div:s('legacy')==='1'?s('div'):'',rhythm:s('rhythm'),modality:s('modality'),contact:Object.fromEntries(['Facebook','Discord','WhatsApp','Telegram'].map(k=>[k,s('c_'+k)])),otherLinks:parseOtherLinks(s('otherLinks'))});}
-  o.consentAt=new Date().toISOString();o.consentVersion=POLICY_VERSION;
-  let m;
-  if(id){const cur=db.find(i=>i.id===id);Object.assign(cur,o);if(cur.status==='rejected'){cur.status='pending';cur.rejectReason='';m='Ficha reenviada a revisión.'}else m='Cambios guardados.'}
-  else{
-    const full=n(type)>=LIM[type];
-    const record={id:type[0]+Date.now(),type,owner:ses.email,status:full?'waitlist':'pending',clicks:0,createdAt:new Date().toISOString()};
-    if(!g){const code=generateUniqueUserCode();if(!code){toast('No quedan identificadores disponibles.');return;}record.userCode=code;issuedUserCodes.add(code);saveIssuedUserCodes();}
-    db.push(Object.assign(record,o));
-    m=full?'Los cupos están llenos: quedaste en la lista de espera.':'Solicitud enviada. Se revisa a mano antes de publicarse.'
-  }
-  save();close();render();toast(m);
+async function saveForm(f,d){
+ if(!ses?.id){toast('Inicia sesión para guardar tu ficha.');return;}
+ const type=f.dataset.type,id=f.dataset.id,g=type==='groups',s=k=>String(d.get(k)||'').trim();
+ if(!id&&db.some(x=>x.owner===ses.email&&x.type===type)){toast('Cada cuenta puede tener una sola ficha de este tipo. Usa «Modificar ficha».');return;}
+ const chosen=d.getAll('g'),o={genres:chosen.includes('Romance')&&chosen.some(x=>ROMANCE_GENRES.includes(x))?chosen.filter(x=>x!=='Romance'):chosen};
+ if(g)Object.assign(o,{name:s('name'),desc:s('desc'),recruit:s('recruit')==='1',link:s('link')});
+ else{const tags=extractCharacterTags(s('chars'));Object.assign(o,{alias:s('alias'),chars:tags.join(', '),charTags:tags,image:s('image'),seek:s('seek'),reject:s('reject'),offer:s('offer'),legacy:s('legacy')==='1',div:s('legacy')==='1'?s('div'):'',rhythm:s('rhythm'),modality:s('modality'),contact:Object.fromEntries(['Facebook','Discord','WhatsApp','Telegram'].map(k=>[k,s('c_'+k)])),otherLinks:parseOtherLinks(s('otherLinks'))});}
+ o.consentAt=new Date().toISOString();o.consentVersion=POLICY_VERSION;let item,m;
+ if(id){item=db.find(x=>String(x.id)===String(id)&&x.owner===ses.email);if(!item){toast('No se encontró tu ficha.');return;}Object.assign(item,o);if(item.status==='rejected'){item.status='pending';item.rejectReason='';m='Ficha reenviada a revisión.';}else m='Cambios guardados.';}
+ else{const full=n(type)>=LIM[type];item={id:g?'g'+Date.now():ses.id,type,owner:ses.email,status:full?'waitlist':'pending',clicks:0,createdAt:new Date().toISOString()};if(!g){const code=generateUniqueUserCode();if(!code){toast('No quedan identificadores disponibles.');return;}item.userCode=code;issuedUserCodes.add(code);saveIssuedUserCodes();}Object.assign(item,o);m=full?'Los cupos están llenos: quedaste en la lista de espera.':'Solicitud enviada. Se revisa a mano antes de publicarse.';}
+ try{await persistFichaRecord(item);if(!id)db.push(item);save();close();await syncFichasFromSupabase({id:ses.id,email:ses.email});render();toast(m+' Guardada en Supabase.');}
+ catch(error){supabaseError(error,'No se pudo guardar la ficha en Supabase');}
 }
 function mine(){
   const my=db.filter(i=>i.owner===ses.email);
